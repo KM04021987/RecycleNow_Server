@@ -1,118 +1,47 @@
-require('dotenv').config();
 import bcrypt from "bcryptjs";
-const ibmdb = require('ibm_db');
-let connStr = "DATABASE=" + process.env.DB_DATABASE + ";HOSTNAME=" + process.env.DB_HOSTNAME + ";PORT=" + process.env.DB_PORT + ";UID=" + process.env.DB_UID + ";PWD=" + process.env.DB_PWD + ";PROTOCOL=TCPIP;SECURITY=SSL";
+const database = require("./database");
 
-
-let createNewUser = (data) => {
-    console.log('loginService: createNewUser')
-    return new Promise(async (resolve, reject) => {
-    // hash password
-    let salt = bcrypt.genSaltSync(10);
-    let pass = bcrypt.hashSync(data.password, salt);
-    //create a new account
-    ibmdb.open(connStr, function (err, conn) {
-        if (err) throw err;
-        conn.query("INSERT INTO " + process.env.DB_SCHEMA + ".user_detail (fullname, phone_no, password, user_type) values(?, ?, ?, ?);", [data.fullname, data.phone, pass, data.usertype], function (err, rows) {
-            if (err) {
-                reject(err)
-                console.log(err)
-            }
-            resolve("A new user is successfully created");
-        })
-    });
-    })
+const createNewUser = async (data) => {
+    const passwordHash = await bcrypt.hash(data.password, 10);
+    await database.query(
+        "INSERT INTO " +
+            database.schema +
+            ".USER_DETAIL (FULLNAME, PHONE_NO, PASSWORD, USER_TYPE) values(?, ?, ?, ?);",
+        [data.fullname, data.phone, passwordHash, data.usertype]
+    );
 };
 
-let checkExistPhone = (phone) => {
-    console.log('loginService: checkExistPhone')
-    return new Promise((resolve, reject) => {
-        try {
-            ibmdb.open(connStr, function (err, conn) {
-                if (err) throw err;
-                conn.query("SELECT * FROM " + process.env.DB_SCHEMA + ".user_detail where phone_no=? with ur", [phone], function (err, rows) {
-                    if (err) {
-                        reject(err)
-                    }
-                    if (rows.length > 0) {
-                        resolve(true)
-                    } else {
-                        resolve(false)
-                    }
-                })
-            });
-        } catch (err) {
-            reject(err);
-        }
-    });
+const checkExistPhone = async (phone) => {
+    const rows = await database.query(
+        "SELECT 1 FROM " +
+            database.schema +
+            ".USER_DETAIL WHERE PHONE_NO = ? FETCH FIRST 1 ROWS ONLY WITH UR;",
+        [phone]
+    );
+    return rows.length > 0;
 };
 
-let findUserByPhone = (phone) => {
-    console.log('loginService: findUserByPhone')
-    return new Promise((resolve, reject) => {
-        try {
-            ibmdb.open(connStr, function (err, conn) {
-                if (err) throw err;
-                conn.query("SELECT * FROM " + process.env.DB_SCHEMA + ".user_detail WHERE phone_no=? with ur;", [phone], function (err, rows) {
-                    if (err) {
-                        console.log(err)
-                        reject(err)
-                    }
-                    let user = rows[0];
-                    resolve(user);
-                })
-            });
-        } catch (err) {
-            reject(err);
-        }
-    });
+const findUserByPhone = async (phone) => {
+    const rows = await database.query(
+        "SELECT * FROM " +
+            database.schema +
+            ".USER_DETAIL WHERE PHONE_NO = ? FETCH FIRST 1 ROWS ONLY WITH UR;",
+        [phone]
+    );
+    return rows[0] || null;
 };
 
-let comparePassword = (password, user) => {
-    console.log('loginService: comparePassword')
-    return new Promise(async (resolve, reject) => {
-        try {
-            const jsonData = JSON.stringify(user)
-            const jsonDataObj = JSON.parse(jsonData)
-            const jsonPasword = jsonDataObj.PASSWORD
-            await bcrypt.compare(password, jsonPasword).then((isMatch) => {
-                if (isMatch) {
-                    resolve(true);
-                } else {
-                    resolve(`The password that you've entered is incorrect`);
-                }
-            });
-        } catch (e) {
-            reject(e);
-        }
-    });
-};
+const comparePassword = async (password, user) => {
+    if (!user || typeof user.PASSWORD !== "string") {
+        return false;
+    }
 
-let findUserByAccount = (account) => {
-    console.log('loginService: findUserByAccount')
-    return new Promise((resolve, reject) => {
-        try {
-            ibmdb.open(connStr, function (err, conn) {
-                if (err) throw err;
-                conn.query("SELECT * FROM " + process.env.DB_SCHEMA + ".user_info WHERE account=? with ur;", [account], function (err, rows) {
-                    if (err) {
-                        reject(err)
-                    }
-                    let user = rows[0];
-                    resolve(user);
-                })
-            });
-        } catch (err) {
-            reject(err);
-        }
-    });
+    return bcrypt.compare(password, user.PASSWORD);
 };
-
 
 module.exports = {
-    createNewUser: createNewUser,
-    checkExistPhone: checkExistPhone,
-    findUserByPhone: findUserByPhone,
-    comparePassword: comparePassword,
-    findUserByAccount: findUserByAccount
+    createNewUser,
+    checkExistPhone,
+    findUserByPhone,
+    comparePassword,
 };

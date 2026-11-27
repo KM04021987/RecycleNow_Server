@@ -1,31 +1,38 @@
-require('dotenv').config();
+require("dotenv").config({ quiet: true });
 import express from "express";
-
 import initWebRoutes from "./routes/web";
-import bodyParser from "body-parser";
-import cookieParser from 'cookie-parser';
-import session from "express-session";
+const createCorsMiddleware = require("./middleware/cors");
 
-let app = express();
-//use cookie parser
-app.use(cookieParser('secret'));
-//config session
-app.use(session({
-    secret: 'secret',
-    resave: true,
-    saveUninitialized: false,
-    cookie: {
-        maxAge: 1000 * 60 * 60
-    }
-}));
+const app = express();
+const trustProxyHops =
+    process.env.TRUST_PROXY_HOPS === undefined
+        ? 1
+        : Number(process.env.TRUST_PROXY_HOPS);
+if (!Number.isSafeInteger(trustProxyHops) || trustProxyHops < 0) {
+    throw new Error("TRUST_PROXY_HOPS must be a non-negative integer.");
+}
+app.set("trust proxy", trustProxyHops);
+app.use(express.json({ limit: "16kb" }));
+app.use(express.urlencoded({ extended: true, limit: "16kb" }));
 
-//Enable body parser post data
-app.use(bodyParser.json());
-app.use(bodyParser.urlencoded({ extended: true }));
+app.use(createCorsMiddleware());
 
-
-//init all web routes
 initWebRoutes(app);
 
-let port = process.env.PORT;
-app.listen(port, () => console.log(`RecycleNow_Server is running on port ${port}!`));
+app.use((err, req, res, next) => {
+    console.error("Request failed:", {
+        name: err.name,
+        code: err.code,
+        sqlcode: err.sqlcode,
+        sqlstate: err.sqlstate,
+    });
+    if (res.headersSent) {
+        return next(err);
+    }
+    return res.status(500).json({ message: "Internal server error." });
+});
+
+const port = process.env.PORT || 8080;
+app.listen(port, () =>
+    console.log(`RecycleNow_Server is running on port ${port}!`)
+);
